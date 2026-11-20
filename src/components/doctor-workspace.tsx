@@ -2,9 +2,9 @@
 
 import type { VisitOutcome } from "@prisma/client";
 import Link from "next/link";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AssessmentSummary from "@/components/assessment-summary";
-import ClinicalAssessment from "@/components/clinical-assessment";
+import ClinicalAssessment, { type AssessmentFlush } from "@/components/clinical-assessment";
 import type { LiveWorkspaceData } from "@/components/live-clinic-workspace";
 import RecentBookings, { bookingDay } from "@/components/recent-bookings";
 import { localDateTimeAsUtc } from "@/lib/booking-time.mjs";
@@ -357,12 +357,20 @@ export default function DoctorWorkspace(initialData: LiveWorkspaceData) {
     }
   }
 
+  const flushAssessment = useRef<AssessmentFlush | null>(null);
+  const registerAssessmentFlush = useCallback((flush: AssessmentFlush | null) => { flushAssessment.current = flush; }, []);
+
   async function saveConsultation(event: FormEvent<HTMLFormElement> | undefined, complete: boolean) {
     event?.preventDefault();
     if (!selectedAppointment) return;
     setBusy(true);
     setError("");
     try {
+      // Save the clinical assessment first: once the visit is completed it becomes read-only.
+      if (flushAssessment.current && !(await flushAssessment.current())) {
+        setError("The clinical assessment could not be saved. Check the assessment form above, then try again.");
+        return;
+      }
       const followUp = needsFollowUp
         ? {
             dueAt: localDateTimeAsUtc(followUpDate, "12:00", initialData.timezone).toISOString(),
@@ -716,7 +724,7 @@ export default function DoctorWorkspace(initialData: LiveWorkspaceData) {
                   {visit?.followUp && <small>{visit.followUp.type === "REVISION" ? "Revision" : "Follow-up"} · {formatDate(visit.followUp.dueAt, initialData.timezone)} · {statusLabel(visit.followUp.status)}</small>}
                 </article>
               ))}</section>}
-              {(canEditConsultation || isReadOnly) && <ClinicalAssessment key={`${selectedAppointment.id}:${selectedAppointment.status}`} appointmentId={selectedAppointment.id} />}
+              {(canEditConsultation || isReadOnly) && <ClinicalAssessment key={`${selectedAppointment.id}:${selectedAppointment.status}`} appointmentId={selectedAppointment.id} registerFlush={registerAssessmentFlush} />}
               {!canEditConsultation && !isReadOnly && <p className="doctor-locked-note">Consultation notes become available after this visit is started.</p>}
               {canEditConsultation && <form className="doctor-consultation-form" onSubmit={(event) => saveConsultation(event, false)}>
                 <label htmlFor="consultation-note">Consultation note<textarea id="consultation-note" rows={7} maxLength={10_000} required disabled={isReadOnly} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Record the patient's concerns, examination findings, and plan. Do not enter automated diagnoses." /></label>
@@ -731,6 +739,7 @@ export default function DoctorWorkspace(initialData: LiveWorkspaceData) {
                   </div>}
                 </section>}
                 {savedConsultation?.followUp && <p className="doctor-saved-followup">Follow-up saved for {formatDate(savedConsultation.followUp.dueAt, initialData.timezone)} · {statusLabel(savedConsultation.followUp.status)}.</p>}
+                {error && <p className="live-error" role="alert">{error}</p>}
                 {!isReadOnly && <div className="doctor-consultation-actions">
                   <span>{savedConsultation ? "Draft changes save to the patient record." : "Start with a draft; complete when your notes are ready."}</span>
                   <button type="submit" className="button button-outline" disabled={busy}>{busy ? "Saving…" : "Save draft"}</button>

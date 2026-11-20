@@ -63,7 +63,12 @@ const SECTIONS: { id: string; title: string; keys: (keyof FormState)[] }[] = [
   { id: "plan", title: "Diagnosis & plan", keys: ["provisionalDiagnosis", "treatment", "reviewNotes", "advice", "discussed"] },
 ];
 
-export default function ClinicalAssessment({ appointmentId }: { appointmentId: string }) {
+export type AssessmentFlush = () => Promise<boolean>;
+
+export default function ClinicalAssessment({ appointmentId, registerFlush }: {
+  appointmentId: string;
+  registerFlush?: (flush: AssessmentFlush | null) => void;
+}) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [editable, setEditable] = useState(false);
@@ -110,11 +115,15 @@ export default function ClinicalAssessment({ appointmentId }: { appointmentId: s
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    await persist();
+  }
+
+  async function persist(): Promise<boolean> {
     setError("");
     const checked = clinicalAssessmentSchema.safeParse(toPayload(form));
     if (!checked.success) {
       setError(firstIssue(checked.error));
-      return;
+      return false;
     }
     setSaving(true);
     try {
@@ -130,12 +139,25 @@ export default function ClinicalAssessment({ appointmentId }: { appointmentId: s
       setForm(next);
       setBaseline(JSON.stringify(next));
       setSaved(true);
+      return true;
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to save the clinical assessment.");
+      return false;
     } finally {
       setSaving(false);
     }
   }
+
+  // Lets the visit's Save draft / Complete visit buttons save unsaved assessment changes first,
+  // so a doctor who never presses "Save assessment" does not lose what they typed.
+  useEffect(() => {
+    if (!registerFlush) return;
+    registerFlush(async () => {
+      if (!editable || !dirty) return true;
+      return persist();
+    });
+    return () => registerFlush(null);
+  });
 
   if (loading) return <section className="assessment" aria-busy="true"><p className="assessment-state">Loading clinical assessment…</p></section>;
   if (loadError) return <section className="assessment"><p className="assessment-error" role="alert">{loadError}</p></section>;
