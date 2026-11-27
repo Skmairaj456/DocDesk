@@ -153,7 +153,7 @@ function AccessRequired() {
   return (
     <main className="setup-screen">
       <div className="setup-card">
-        <span className="brand-mark">d.</span>
+        <BrandLogo className="setup-logo" height={52} />
         <p className="eyebrow">CLINIC ACCESS</p>
         <h1>Clinic membership required</h1>
         <p>Your authenticated account is not linked to an active clinic membership. Ask a clinic administrator to provision access.</p>
