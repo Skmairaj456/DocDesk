@@ -1,12 +1,13 @@
 import { ConversationMode, MessageStatus, Prisma } from "@prisma/client";
 import { withWorker } from "@/lib/tenant-db";
-import { sendTwilioWhatsApp, twilioConfigured } from "@/lib/twilio";
+import { activeProvider, sendWithProvider } from "@/lib/whatsapp/provider";
+import type { Option } from "@/lib/whatsapp/options";
+import type { SendResult } from "@/lib/whatsapp/wati";
 
 export const MAX_SEND_ATTEMPTS = 5;
 const LOCK_TIMEOUT_MS = 2 * 60_000;
 const WINDOW_MS = 24 * 60 * 60_000;
 
-type Option = { id: string; title: string; description?: string };
 type Claimed = {
   id: string;
   body: string;
@@ -16,77 +17,10 @@ type Claimed = {
   options: Option[] | null;
 };
 
-type SendResult = { ok: true; externalId: string } | { ok: false; retryable: boolean; code: string };
-
-function clip(text: string, max: number) {
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
-}
-
-function numberedBody(body: string, options: Option[] | null) {
-  if (!options?.length) return body;
-  return `${body}\n\n${options.map((option, index) => `${index + 1}. ${option.title}${option.description ? ` – ${option.description}` : ""}`).join("\n")}\n\nReply with a number.`;
-}
-
-function metaConfigured() {
-  return Boolean(process.env.WHATSAPP_ACCESS_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID);
-}
-
-function realProviderConfigured() {
-  return twilioConfigured() || metaConfigured();
-}
-
-async function sendReal(message: Claimed): Promise<SendResult> {
-  // Twilio takes precedence when configured; it sends options as numbered text, which the engine already understands.
-  if (twilioConfigured()) return sendTwilioWhatsApp(message.phone, numberedBody(message.body, message.options));
-  const version = process.env.WHATSAPP_API_VERSION ?? "v21.0";
-  const url = `https://graph.facebook.com/${version}/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`;
-  const options = message.options ?? [];
-  let message_: Record<string, unknown>;
-  if (options.length > 0 && options.length <= 3) {
-    message_ = {
-      type: "interactive",
-      interactive: {
-        type: "button",
-        body: { text: clip(message.body, 1024) },
-        action: { buttons: options.map((o) => ({ type: "reply", reply: { id: o.id.slice(0, 256), title: clip(o.title, 20) } })) },
-      },
-    };
-  } else if (options.length > 3 && options.length <= 10) {
-    message_ = {
-      type: "interactive",
-      interactive: {
-        type: "list",
-        body: { text: clip(message.body, 1024) },
-        action: {
-          button: "Choose",
-          sections: [{ title: "Options", rows: options.map((o) => ({ id: o.id.slice(0, 200), title: clip(o.title, 24), description: o.description ? clip(o.description, 72) : undefined })) }],
-        },
-      },
-    };
-  } else {
-    message_ = { type: "text", text: { body: clip(numberedBody(message.body, message.options), 4096) } };
-  }
-  try {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ messaging_product: "whatsapp", to: message.phone, ...message_ }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (response.ok) {
-      const json = (await response.json()) as { messages?: { id: string }[] };
-      const id = json.messages?.[0]?.id;
-      return id ? { ok: true, externalId: id } : { ok: false, retryable: true, code: "NO_MESSAGE_ID" };
-    }
-    return { ok: false, retryable: response.status === 429 || response.status >= 500, code: `HTTP_${response.status}` };
-  } catch {
-    return { ok: false, retryable: true, code: "NETWORK" };
-  }
-}
-
 async function send(message: Claimed): Promise<SendResult> {
-  if (message.isSimulated || !realProviderConfigured()) return { ok: true, externalId: `sim:${message.id}` };
-  return sendReal(message);
+  const provider = activeProvider();
+  if (message.isSimulated || !provider) return { ok: true, externalId: `sim:${message.id}` };
+  return sendWithProvider(provider, { phone: message.phone, body: message.body, options: message.options });
 }
 
 async function claimNext(now: Date): Promise<Claimed | null> {
@@ -113,7 +47,7 @@ async function claimNext(now: Date): Promise<Claimed | null> {
     if (message.sender === "BOT" && conversation.mode === ConversationMode.HUMAN && message.kind !== "HANDOVER") suppress = "HANDOVER_SUPPRESSED";
     else if (conversation.optedOutAt && message.kind !== "OPT_OUT_ACK" && message.sender === "BOT") suppress = "OPTED_OUT";
     else if (
-      !message.isSimulated && realProviderConfigured() &&
+      !message.isSimulated && activeProvider() !== null &&
       (!conversation.lastInboundAt || now.valueOf() - conversation.lastInboundAt.valueOf() > WINDOW_MS)
     ) suppress = "WINDOW_CLOSED";
     if (suppress) {
