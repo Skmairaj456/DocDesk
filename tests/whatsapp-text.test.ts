@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { normalizePhone, parseDateOfBirth, parseName } from "../src/lib/whatsapp/text.ts";
+import { isGreeting, normalizePhone, parseDateOfBirth, parseName } from "../src/lib/whatsapp/text.ts";
 
 describe("WhatsApp text helpers", () => {
   const today = "2026-10-28";
@@ -21,5 +21,18 @@ describe("WhatsApp text helpers", () => {
 
   it("normalizes phone numbers to digits", () => {
     assert.equal(normalizePhone("+91 98765-43210"), "919876543210");
+  });
+});
+
+describe("Greetings", () => {
+  it("recognises a greeting on its own, however it is typed", () => {
+    for (const text of ["Hi", "hi", "HII", "Hiii!!", "hello", "Hello 👋", "hey there", "Hlo", "Namaste 🙏", "Good morning sir", "good evening"]) {
+      assert.equal(isGreeting(text), true, text);
+    }
+  });
+  it("does not treat answers or longer messages as greetings", () => {
+    for (const text of ["1", "Ananya Rao", "hi I want to book an appointment", "history", "high fever", "this", "menu", ""]) {
+      assert.equal(isGreeting(text), false, text);
+    }
   });
 });

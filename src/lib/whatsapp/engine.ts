@@ -23,7 +23,7 @@ import {
   type Tx,
 } from "@/lib/booking-service";
 import { SESSIONS, isSessionId, sessionHours, sessionOfSlot, sessionTitle, type SessionId } from "@/lib/whatsapp/sessions";
-import { addDays, firstName, formatClinicDate, formatClinicTime, normalizePhone, parseDateOfBirth, parseName } from "@/lib/whatsapp/text";
+import { addDays, firstName, formatClinicDate, formatClinicTime, isGreeting, normalizePhone, parseDateOfBirth, parseName } from "@/lib/whatsapp/text";
 import { weekdayOf } from "@/lib/slots";
 
 export type Option = { id: string; title: string; description?: string };
@@ -838,6 +838,9 @@ async function dispatch(c: Ctx, input: Input) {
 
   if (c.state === S.IDLE) return resetToMenu(c);
   if (MENU_WORDS.has(lower) && !input.optionId) return resetToMenu(c, "Sure, let's start again.");
+  // A greeting means the patient is starting over (often days later): welcome them back at the menu
+  // instead of answering it as a wrong reply to whatever step they last stopped at.
+  if (!input.optionId && isGreeting(text) && c.state !== S.HUMAN_HANDOVER) return resetToMenu(c);
   if (HUMAN_WORDS.has(lower) && !input.optionId) return handover(c, "Patient asked for reception");
 
   const idleLimit = c.now.valueOf() - SESSION_MINUTES * 60_000;

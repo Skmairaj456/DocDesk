@@ -66,3 +66,10 @@ export function formatClinicDate(date: Date | string, timeZone: string): string 
 export function firstName(fullName: string): string {
   return fullName.split(" ")[0] ?? fullName;
 }
+
+// A greeting on its own ("Hi", "hello!!", "Good morning 🙏", "namaste") starts the conversation afresh.
+const GREETING = /^(h+i+|h+e+y+|hello+|helo+|hlo+|hai+|hiya|yo|namaste|namaskar(am)?|vanakkam|salaam|assalamu? ?alaikum|good (morning|afternoon|evening|day))( (there|sir|madam|mam|doctor|doc|team|all))?$/;
+export function isGreeting(raw: string): boolean {
+  const words = raw.toLowerCase().replace(/[^a-z\s]/g, " ").replace(/\s+/g, " ").trim();
+  return words.length > 0 && words.length <= 30 && GREETING.test(words);
+}
