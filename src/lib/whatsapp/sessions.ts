@@ -41,6 +41,28 @@ export function sessionOfSlot(startsAt: Date, listDate: string, timeZone: string
   return toMinutes(local) < EARLY_HOURS_END ? "evening" : sessionOfClock(local);
 }
 
+// A short spread of the next free times: the first few of each session, day by day, so the list
+// covers different parts of the day instead of one run of back-to-back slots.
+const TIMES_PER_SESSION = 2;
+const MAX_NEXT_TIMES = 6;
+export function nextTimes<T extends { startsAt: Date }>(days: { date: string; slots: T[] }[], timeZone: string): T[] {
+  const picked: T[] = [];
+  const seen = new Set<number>();
+  for (const { date, slots } of days) {
+    const perSession = new Map<SessionId, number>();
+    for (const slot of slots) {
+      if (picked.length >= MAX_NEXT_TIMES) return picked;
+      const session = sessionOfSlot(slot.startsAt, date, timeZone);
+      const count = perSession.get(session) ?? 0;
+      if (count >= TIMES_PER_SESSION || seen.has(slot.startsAt.valueOf())) continue;
+      perSession.set(session, count + 1);
+      seen.add(slot.startsAt.valueOf());
+      picked.push(slot);
+    }
+  }
+  return picked;
+}
+
 export function isSessionId(value: string | undefined): value is SessionId {
   return SESSIONS.some((session) => session.id === value);
 }

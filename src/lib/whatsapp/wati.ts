@@ -106,7 +106,7 @@ export async function sendWatiMessage(message: OutboundMessage): Promise<SendRes
 export type WatiDeliveryStatus = "SENT" | "DELIVERED" | "READ" | "FAILED";
 
 export type WatiEvent =
-  | { kind: "inbound"; messageId: string; phone: string; text: string; reply: string | null; type: string; senderName?: string; channelPhone?: string }
+  | { kind: "inbound"; messageId: string; phone: string; text: string; reply: string | null; type: string; senderName?: string; channelPhone?: string; sentAt?: Date }
   | { kind: "status"; messageId: string; status: WatiDeliveryStatus; errorCode?: string; channelPhone?: string }
   | { kind: "ignored"; reason: string };
 
@@ -123,6 +123,14 @@ function str(value: unknown): string | undefined {
   if (typeof value === "string" && value.trim()) return value.trim();
   if (typeof value === "number") return String(value);
   return undefined;
+}
+
+// When the patient sent the message (Unix time, in seconds or milliseconds).
+function sentTime(value: unknown): Date | undefined {
+  const number = Number(str(value));
+  if (!Number.isFinite(number) || number <= 0) return undefined;
+  const date = new Date(number < 1e12 ? number * 1000 : number);
+  return Number.isNaN(date.valueOf()) ? undefined : date;
 }
 
 // The label of a tapped button or list row. WATI's docs name these objects but not their fields,
@@ -164,5 +172,5 @@ export function parseWatiEvent(input: unknown): WatiEvent {
   if (reply) text = reply;
   else if (type === "text" || type === "interactive" || type === "button") text = str(payload.text) ?? "";
   else text = "[unsupported message type]";
-  return { kind: "inbound", messageId, phone, text: text.slice(0, 4096), reply, type, senderName: str(payload.senderName)?.slice(0, 80), channelPhone };
+  return { kind: "inbound", messageId, phone, text: text.slice(0, 4096), reply, type, senderName: str(payload.senderName)?.slice(0, 80), channelPhone, sentAt: sentTime(payload.timestamp) };
 }

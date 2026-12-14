@@ -59,12 +59,23 @@ after(async () => {
 describe("WhatsApp conversation engine (real PostgreSQL)", () => {
   it("registers a new patient and books an appointment end to end", async () => {
     const phone = newPhone();
-    // Menu → book → name → date of birth → sex, then straight to the days (the clinic has one doctor).
+    // Menu → book → name → date of birth → sex, then straight to the next free times (the clinic has one doctor).
     for (const text of ["hi", "1", "Rahul Sharma", "25/03/1990", "1"]) await say(phone, text);
     let conversation = await conversationOf(phone);
-    assert.equal(conversation.state, ConversationState.SELECTING_DATE);
+    assert.equal(conversation.state, ConversationState.SELECTING_SLOT);
     assert.match(lastBot(conversation), /you're registered/);
+    assert.match(lastBot(conversation), /next free times with Dr\. Test/);
+    const timeOptions = [...conversation.messages].reverse().find((m) => m.direction === "OUTBOUND")?.interactive as { id: string; title: string }[];
+    assert.ok(timeOptions.length >= 2 && timeOptions.length <= 7);
+    assert.equal(timeOptions.at(-1)?.title, "More days and times");
+    assert.ok(timeOptions.every((o) => o.title.length <= 24), "titles fit a WhatsApp list row");
+    // The longer route is still there, and "back" returns to the next free times.
+    conversation = await say(phone, "More days and times");
+    assert.equal(conversation.state, ConversationState.SELECTING_DATE);
     assert.match(lastBot(conversation), /Which day works for you\?$/);
+    conversation = await say(phone, "back");
+    assert.match(lastBot(conversation), /next free times/);
+    conversation = await say(phone, "More days and times");
     const dayOptions = [...conversation.messages].reverse().find((m) => m.direction === "OUTBOUND")?.interactive as { title: string; description?: string }[];
     assert.ok(dayOptions.length > 0 && dayOptions.every((o) => !o.description), "the day list shows dates only");
     const removed = /Have you visited us before|Is that OK\?|Here's what I have|Would you like a particular doctor/;
@@ -76,13 +87,9 @@ describe("WhatsApp conversation engine (real PostgreSQL)", () => {
     assert.match(sessionOptions, /(Morning|Afternoon|Evening) \(\d/);
     for (const text of ["1", "1"]) conversation = await say(phone, text);
     assert.ok(!conversation.messages.some((m) => /Please confirm your appointment|appointment confirmations and reminders/.test(m.body)), "no confirm or reminders prompts");
-    assert.equal(conversation.state, ConversationState.SELECTING_PAYMENT);
-    const bot = conversation.messages.filter((m) => m.direction === "OUTBOUND").map((m) => m.body);
-    assert.ok(bot.some((body) => /You're booked/.test(body)));
-    assert.match(lastBot(conversation), /Payment gateway/);
-    conversation = await say(phone, "1");
     assert.equal(conversation.state, ConversationState.COMPLETED);
-    assert.match(lastBot(conversation), /Payment successful \(sample\)/);
+    assert.match(lastBot(conversation), /You're booked[\s\S]*Reference: [\s\S]*arrive 10 minutes early/);
+    assert.ok(!conversation.messages.some((m) => /payment/i.test(m.body)), "no sample payment step");
 
     const patient = await prisma.patient.findFirstOrThrow({ where: { clinicId, normalizedPhone: phone } });
     assert.equal(patient.registrationStatus, "COMPLETE");
@@ -136,7 +143,7 @@ describe("WhatsApp conversation engine (real PostgreSQL)", () => {
     assert.equal(conversation.state, ConversationState.VERIFYING_EXISTING_PATIENT);
     assert.equal(conversation.patientId, null);
     conversation = await say(phone, "01/07/1985");
-    assert.equal(conversation.state, ConversationState.SELECTING_DATE);
+    assert.equal(conversation.state, ConversationState.SELECTING_SLOT);
     assert.ok(conversation.patientId);
   });
 
@@ -183,7 +190,7 @@ describe("WhatsApp conversation engine (real PostgreSQL)", () => {
 
   it("lets a patient cancel only their own appointment", async () => {
     const phone = newPhone();
-    for (const text of ["hi", "1", "Dev Patel", "02/02/1991", "2", "1", "1", "1", "2"]) await say(phone, text);
+    for (const text of ["hi", "1", "Dev Patel", "02/02/1991", "2", "1"]) await say(phone, text);
     let conversation = await conversationOf(phone);
     assert.equal(conversation.state, ConversationState.COMPLETED);
     for (const text of ["menu", "2", "1", "1", "1"]) conversation = await say(phone, text);
@@ -191,6 +198,15 @@ describe("WhatsApp conversation engine (real PostgreSQL)", () => {
     const appointment = await prisma.appointment.findFirstOrThrow({ where: { patientId: patient.id } });
     assert.equal(appointment.status, AppointmentStatus.CANCELLED);
     assert.equal(await prisma.scheduleBlock.count({ where: { appointmentId: appointment.id } }), 0);
+  });
+
+  it("finishes a conversation still parked on the removed payment step", async () => {
+    const phone = newPhone();
+    const { id } = await say(phone, "hi");
+    await prisma.whatsAppConversation.update({ where: { id }, data: { state: ConversationState.SELECTING_PAYMENT } });
+    const conversation = await say(phone, "1");
+    assert.equal(conversation.state, ConversationState.COMPLETED);
+    assert.match(lastBot(conversation), /pay at reception/);
   });
 
   it("lets only one of two patients confirm the same slot", async () => {
@@ -232,9 +248,10 @@ describe("WhatsApp conversation engine (real PostgreSQL)", () => {
     const options = [...conversation.messages].reverse().find((m) => m.direction === "OUTBOUND")?.interactive as { title: string; description?: string }[];
     assert.deepEqual(options.map((o) => `${o.title} · ${o.description}`), ["Dr. Test · General", "Dr. Second · Orthopedics"]);
     conversation = await say(phone, "2");
-    assert.equal(conversation.state, ConversationState.SELECTING_DATE);
-    for (const text of ["1", "1", "1"]) conversation = await say(phone, text);
-    assert.equal(conversation.state, ConversationState.SELECTING_PAYMENT);
+    assert.equal(conversation.state, ConversationState.SELECTING_SLOT);
+    assert.match(lastBot(conversation), /next free times with Dr\. Second/);
+    conversation = await say(phone, "1");
+    assert.equal(conversation.state, ConversationState.COMPLETED);
     const patient = await prisma.patient.findFirstOrThrow({ where: { clinicId, normalizedPhone: phone } });
     const appointment = await prisma.appointment.findFirstOrThrow({ where: { patientId: patient.id } });
     assert.equal(appointment.doctorId, second.id);

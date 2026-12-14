@@ -22,7 +22,7 @@ import {
   slotsForDate,
   type Tx,
 } from "@/lib/booking-service";
-import { SESSIONS, isSessionId, sessionHours, sessionOfSlot, sessionTitle, type SessionId } from "@/lib/whatsapp/sessions";
+import { SESSIONS, isSessionId, nextTimes, sessionHours, sessionOfSlot, sessionTitle, type SessionId } from "@/lib/whatsapp/sessions";
 import { addDays, firstName, formatClinicDate, formatClinicTime, isGreeting, normalizePhone, parseDateOfBirth, parseName } from "@/lib/whatsapp/text";
 import { weekdayOf } from "@/lib/slots";
 
@@ -195,15 +195,10 @@ async function prompt(c: Ctx, state: S, prefix = ""): Promise<void> {
       return;
     }
     case S.SELECTING_DATE: {
+      c.data.date = undefined;
+      c.data.session = undefined;
       const today = localToday(c);
-      const pool = await loadSchedulePool(c.tx, {
-        clinicId: c.clinic.id,
-        departmentId: c.data.departmentId ?? "",
-        doctorId: c.data.doctorId && c.data.doctorId !== "any" ? c.data.doctorId : undefined,
-        fromDate: today,
-        days: BOOKING_HORIZON_DAYS,
-        now: c.now,
-      });
+      const pool = await loadPool(c, today, BOOKING_HORIZON_DAYS);
       const options: Option[] = [];
       for (let offset = 0; offset < BOOKING_HORIZON_DAYS && options.length < 10; offset += 1) {
         const date = addDays(today, offset);
@@ -241,7 +236,8 @@ async function prompt(c: Ctx, state: S, prefix = ""): Promise<void> {
       return;
     }
     case S.SELECTING_SLOT: {
-      const date = c.data.date ?? localToday(c);
+      if (!c.data.date) return promptNextTimes(c, prefix);
+      const date = c.data.date;
       const pool = await loadDayPool(c, date);
       const session = c.data.session;
       const slots = slotsForDate(pool, date, c.now)
@@ -270,11 +266,11 @@ async function prompt(c: Ctx, state: S, prefix = ""): Promise<void> {
     }
     case S.CONFIRMING_BOOKING:
       return returnToTimes(c, prefix);
+    // The sample payment step is gone. A conversation still parked on it gets this answer and is finished.
     case S.SELECTING_PAYMENT:
-      say(c, `${lead}💳 Payment gateway (sample)\n\nHow would you like to pay for your consultation?`, [
-        { id: "pay_now", title: "Pay now" },
-        { id: "pay_reception", title: "Pay at reception" },
-      ]);
+      c.data = { stack: [] };
+      c.state = S.COMPLETED;
+      say(c, `${lead}You can pay at reception when you arrive.\n\n${ARRIVAL_NOTE}`);
       return;
     case S.MANAGING_APPOINTMENTS: {
       const appointments = await c.tx.appointment.findMany({
@@ -392,15 +388,45 @@ async function recordConsent(c: Ctx, type: ConsentType, granted: boolean) {
 
 // ---------- Flow helpers ----------
 
-function loadDayPool(c: Ctx, date: string) {
+function loadPool(c: Ctx, fromDate: string, days: number) {
   return loadSchedulePool(c.tx, {
     clinicId: c.clinic.id,
     departmentId: c.data.departmentId ?? "",
     doctorId: c.data.doctorId && c.data.doctorId !== "any" ? c.data.doctorId : undefined,
-    fromDate: date,
-    days: 1,
+    fromDate,
+    days,
     now: c.now,
   });
+}
+
+const loadDayPool = (c: Ctx, date: string) => loadPool(c, date, 1);
+
+// Straight after the doctor is known, offer the next free times so most patients book in one tap.
+// Until a day has been chosen, SELECTING_SLOT means this list; "More days and times" opens the
+// day, session and time steps.
+async function offerNextTimes(c: Ctx, prefix = "") {
+  c.data.date = undefined;
+  c.data.session = undefined;
+  return goto(c, S.SELECTING_SLOT, prefix);
+}
+
+async function promptNextTimes(c: Ctx, prefix: string) {
+  const today = localToday(c);
+  const pool = await loadPool(c, today, BOOKING_HORIZON_DAYS);
+  const days = Array.from({ length: BOOKING_HORIZON_DAYS }, (_, offset) => addDays(today, offset));
+  const times = nextTimes(days.map((date) => ({ date, slots: slotsForDate(pool, date, c.now) })), c.clinic.timezone);
+  // Nothing free at all: the day step explains that and offers reception.
+  if (times.length === 0) return goto(c, S.SELECTING_DATE, prefix, false);
+  const anyDoctor = !c.data.doctorId || c.data.doctorId === "any";
+  const who = c.data.doctorName ? ` with ${c.data.doctorName}` : "";
+  say(c, `${prefix ? `${prefix}\n\n` : ""}Here are the next free times${who}. Choose one to book it.`, [
+    ...times.map((slot) => ({
+      id: `${slot.doctorId}|${slot.startsAt.toISOString()}`,
+      title: `${formatClinicDate(slot.startsAt, c.clinic.timezone)}, ${formatClinicTime(slot.startsAt, c.clinic.timezone)}`,
+      description: anyDoctor ? slot.doctorName : undefined,
+    })),
+    { id: "other_date", title: "More days and times" },
+  ]);
 }
 
 async function bookHeldSlot(c: Ctx) {
@@ -413,17 +439,15 @@ async function bookHeldSlot(c: Ctx) {
   });
   if (!result.ok) {
     c.data.holdId = undefined;
-    return goto(c, S.SELECTING_SLOT, "Sorry, that time was just taken. Here are the times that are free now.", false);
+    return goto(c, S.SELECTING_SLOT, "Sorry, that time was just taken.", false);
   }
   const when = `${formatClinicDate(result.appointment.startsAt, c.clinic.timezone)}, ${formatClinicTime(result.appointment.startsAt, c.clinic.timezone)}`;
   const doctorName = c.data.slot?.doctorName ?? "your doctor";
   const department = c.data.departmentName ? `${c.data.departmentName} · ` : "";
   const clinicLine = c.clinic.address ? `\n📍 ${c.clinic.address}` : "";
-  // The booking is final here; the payment step that follows is a sample and never undoes it.
-  c.data = { stack: [], appointmentId: result.appointment.id };
-  c.state = S.SELECTING_PAYMENT;
-  say(c, `✅ You're booked!\n\n${department}${doctorName}\n🗓 ${when}\nReference: ${result.appointment.reference}${clinicLine}`, undefined, "BOOKING_CONFIRMATION");
-  return prompt(c, S.SELECTING_PAYMENT);
+  c.data = { stack: [] };
+  c.state = S.COMPLETED;
+  say(c, `✅ You're booked!\n\n${department}${doctorName}\n🗓 ${when}\nReference: ${result.appointment.reference}${clinicLine}\n\n${ARRIVAL_NOTE}`, undefined, "BOOKING_CONFIRMATION");
 }
 
 async function returnToTimes(c: Ctx, prefix = "") {
@@ -435,7 +459,7 @@ async function returnToTimes(c: Ctx, prefix = "") {
   return prompt(c, S.SELECTING_SLOT, prefix);
 }
 
-const ARRIVAL_NOTE =`Please arrive 10 minutes early. Reply "menu" if you need anything else.`;
+const ARRIVAL_NOTE = `Please arrive 10 minutes early. Reply "menu" if you need anything else.`;
 
 async function afterIdentified(c: Ctx, prefix: string) {
   const next = c.data.next;
@@ -472,12 +496,12 @@ async function bookableDoctors(c: Ctx) {
 async function startBooking(c: Ctx, prefix: string) {
   const pairs = await bookableDoctors(c);
   if (pairs.length === 1) {
-    // Only one doctor to book: skip straight to the days.
+    // Only one doctor to book: skip straight to the times.
     c.data.departmentId = pairs[0].departmentId;
     c.data.departmentName = pairs[0].departmentName;
     c.data.doctorId = pairs[0].doctorId;
     c.data.doctorName = pairs[0].doctorName;
-    return goto(c, S.SELECTING_DATE, prefix);
+    return offerNextTimes(c, prefix);
   }
   if (pairs.length > 0 && pairs.length <= MAX_DOCTOR_CHOICES) return goto(c, S.SELECTING_DOCTOR, prefix);
   // No doctors, or too many for one list: fall back to choosing a department first.
@@ -685,11 +709,11 @@ async function onState(c: Ctx, input: Input): Promise<void> {
         c.data.doctorName = choice.title;
         c.data.departmentId = departmentId;
         c.data.departmentName = choice.description;
-        return goto(c, S.SELECTING_DATE);
+        return offerNextTimes(c);
       }
       c.data.doctorId = choice.id;
       c.data.doctorName = choice.id === "any" ? undefined : choice.title;
-      return goto(c, S.SELECTING_DATE);
+      return offerNextTimes(c);
     }
 
     case S.SELECTING_DATE: {
@@ -736,7 +760,7 @@ async function onState(c: Ctx, input: Input): Promise<void> {
         endsAt,
         now: c.now,
       });
-      if (!hold.ok) return prompt(c, S.SELECTING_SLOT, "Sorry, that time was just taken. Here are the times that are still free.");
+      if (!hold.ok) return prompt(c, S.SELECTING_SLOT, "Sorry, that time was just taken.");
       c.data.holdId = hold.holdId;
       c.data.slot = { doctorId, doctorName: doctor.name, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() };
       // Choosing a time books it straight away; there is no separate confirmation step.
@@ -747,33 +771,8 @@ async function onState(c: Ctx, input: Input): Promise<void> {
     case S.CONFIRMING_BOOKING:
       return returnToTimes(c);
 
-    case S.SELECTING_PAYMENT: {
-      if (!choice) return invalid(c, "Please choose Pay now or Pay at reception.");
-      const appointment = await c.tx.appointment.findFirst({
-        where: { id: c.data.appointmentId ?? "", clinicId: c.clinic.id, patientId: c.patientId ?? "" },
-        select: { id: true, reference: true },
-      });
-      const payNow = choice.id === "pay_now";
-      if (appointment) {
-        c.audits.push({
-          clinicId: c.clinic.id,
-          action: payNow ? "PAYMENT_SAMPLE_COMPLETED" : "PAYMENT_AT_RECEPTION_CHOSEN",
-          entity: "Appointment",
-          entityId: appointment.id,
-          metadata: { source: "WHATSAPP", sample: true },
-        });
-      }
-      c.data = { stack: [] };
-      c.state = S.COMPLETED;
-      const reference = appointment ? `\nReference: ${appointment.reference}` : "";
-      say(
-        c,
-        payNow
-          ? `✅ Payment successful (sample)${reference}\n\nThis is a demo payment gateway, so no money was charged.\n\n${ARRIVAL_NOTE}`
-          : `No problem, you can pay at reception when you arrive.${reference}\n\n${ARRIVAL_NOTE}`,
-      );
-      return;
-    }
+    case S.SELECTING_PAYMENT:
+      return prompt(c, S.SELECTING_PAYMENT);
 
     case S.MANAGING_APPOINTMENTS: {
       if (!choice) return invalid(c, "Please choose one of the options below.");

@@ -62,7 +62,16 @@ describe("WATI webhooks", () => {
   const inbound = { eventType: "message", id: "w1", whatsappMessageId: "wamid.1", waId: "919876543210", senderName: "Asha", type: "text", text: "Hi", owner: false, channelPhoneNumber: "919441500000" };
 
   it("reads an inbound text message", () => {
-    assert.deepEqual(parseWatiEvent(inbound), { kind: "inbound", messageId: "wamid.1", phone: "919876543210", text: "Hi", reply: null, type: "text", senderName: "Asha", channelPhone: "919441500000" });
+    assert.deepEqual(parseWatiEvent(inbound), { kind: "inbound", messageId: "wamid.1", phone: "919876543210", text: "Hi", reply: null, type: "text", senderName: "Asha", channelPhone: "919441500000", sentAt: undefined });
+  });
+
+  it("reads when the patient sent the message, in seconds or milliseconds", () => {
+    for (const timestamp of ["1796922102", 1796922102, 1796922102000]) {
+      const event = parseWatiEvent({ ...inbound, timestamp });
+      assert.equal(event.kind === "inbound" && event.sentAt?.valueOf(), 1796922102000);
+    }
+    const bad = parseWatiEvent({ ...inbound, timestamp: "soon" });
+    assert.equal(bad.kind === "inbound" && bad.sentAt, undefined);
   });
 
   it("takes a tapped button or list row from its reply object", () => {

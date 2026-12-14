@@ -14,6 +14,8 @@ export type InboundInput = {
   displayName?: string;
   simulated?: boolean;
   externalId?: string;
+  // When the patient sent it, if the provider says; kept to measure how long messages take to reach us.
+  sentAt?: Date;
 };
 
 export type IngestResult = { duplicate: boolean; conversationId: string | null };
@@ -28,7 +30,7 @@ export async function ingestInbound(input: InboundInput): Promise<IngestResult> 
           externalEventKey: input.eventKey,
           eventType: "INBOUND_MESSAGE",
           status: WebhookEventStatus.RECEIVED,
-          payload: { text: input.text.slice(0, 4096), optionId: input.optionId ?? null } as Prisma.InputJsonValue,
+          payload: { text: input.text.slice(0, 4096), optionId: input.optionId ?? null, ...(input.sentAt ? { sentAt: input.sentAt.toISOString() } : {}) } as Prisma.InputJsonValue,
         },
       ],
       skipDuplicates: true,

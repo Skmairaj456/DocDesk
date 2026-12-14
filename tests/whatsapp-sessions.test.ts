@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { clockLabel, sessionHours, sessionOfClock, sessionOfInstant } from "../src/lib/whatsapp/sessions.ts";
+import { clockLabel, nextTimes, sessionHours, sessionOfClock, sessionOfInstant } from "../src/lib/whatsapp/sessions.ts";
 
 describe("WhatsApp booking sessions", () => {
   it("groups clock times into morning, afternoon and evening", () => {
@@ -34,5 +34,22 @@ describe("WhatsApp booking sessions", () => {
       afternoon: "1 PM – 6 PM",
       evening: "6 PM – 7:30 PM",
     });
+  });
+});
+
+describe("Next free times", () => {
+  const at = (iso: string) => ({ startsAt: new Date(`${iso}+05:30`) });
+  const iso = (slots: { startsAt: Date }[]) => slots.map((slot) => slot.startsAt.toISOString());
+
+  it("spreads the choices over sessions and days, and stops at six", () => {
+    const day = (date: string) => ({ date, slots: ["09:00", "09:15", "09:30", "18:00", "18:15", "18:30"].map((time) => at(`${date}T${time}:00`)) });
+    const picked = nextTimes([day("2026-12-15"), day("2026-12-16")], "Asia/Kolkata");
+    assert.deepEqual(iso(picked), iso(["15T09:00", "15T09:15", "15T18:00", "15T18:15", "16T09:00", "16T09:15"].map((time) => at(`2026-12-${time}:00`))));
+  });
+
+  it("never offers the same time twice and copes with no free times", () => {
+    const same = at("2026-12-15T09:00:00");
+    assert.equal(nextTimes([{ date: "2026-12-15", slots: [same, { ...same }] }], "Asia/Kolkata").length, 1);
+    assert.deepEqual(nextTimes([{ date: "2026-12-15", slots: [] }], "Asia/Kolkata"), []);
   });
 });

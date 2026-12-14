@@ -93,6 +93,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/whatsapp/wa
       optionId,
       displayName: event.senderName,
       externalId: `wati-in:${event.messageId}`,
+      sentAt: event.sentAt,
     });
     if (!result.duplicate && result.conversationId) {
       const conversationId = result.conversationId;
