@@ -2,7 +2,8 @@ import "dotenv/config";
 import { createClient } from "@supabase/supabase-js";
 import { PrismaClient } from "@prisma/client";
 
-const demoPassword = "DocDeskDemo!2026";
+// Kept in .env, never in the repository.
+const demoPassword = process.env.DEMO_ACCOUNT_PASSWORD;
 const clinicId = "00000000-0000-4000-8000-000000000001";
 const accounts = [
   {
@@ -30,6 +31,9 @@ if (process.env.NODE_ENV === "production") {
 }
 if (process.env.DOC_DESK_MODE !== "live") {
   throw new Error("Set DOC_DESK_MODE=live before provisioning demo accounts.");
+}
+if (!demoPassword || demoPassword.length < 12) {
+  throw new Error("Set DEMO_ACCOUNT_PASSWORD (at least 12 characters) in .env.");
 }
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;

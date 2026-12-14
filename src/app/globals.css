@@ -390,8 +390,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .availability-note { align-items: center; background: #f5f7fa; border-radius: 5px; color: #798598; display: flex; font-size: 8px; gap: 7px; padding: 8px; }
 .dialog-actions { border-top: 1px solid #edf0f4; display: flex; gap: 7px; justify-content: flex-end; margin-top: 5px; padding-top: 14px; }
 .dialog-note { align-items: center; color: #94866b; display: flex; font-size: 8px; gap: 6px; margin: 11px 0 0; }
-.demo-account-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
-.demo-account-actions .button { font-size: 8px; min-height: 28px; padding: 5px 8px; }
 .consultation-backdrop { align-items: stretch; justify-content: flex-end; padding: 0; }
 .consultation-sheet { background: #f8f9fb; box-shadow: -12px 0 36px rgba(24, 35, 55, .14); display: flex; flex-direction: column; max-width: 900px; overflow: auto; width: 100%; }
 .consultation-header { align-items: center; background: white; border-bottom: 1px solid var(--line); display: flex; gap: 12px; padding: 15px 22px; }

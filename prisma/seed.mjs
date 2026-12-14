@@ -44,7 +44,7 @@ const id = {
 
 const clinic = {
   id: id.clinic,
-  name: "Willow Health Clinic",
+  name: "Practice Up",
   timezone: "Asia/Kolkata",
   phone: "+91 4000000000",
   address: "12 Sample Road, Hyderabad",
@@ -217,7 +217,7 @@ async function seed(db) {
     }
   }
 
-  console.log("Seeded Willow Health Clinic with fictional patients, staff, availability, and appointments.");
+  console.log("Seeded Practice Up with fictional patients, staff, availability, and appointments.");
 }
 
 prisma.$transaction(async (tx) => {

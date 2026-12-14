@@ -347,7 +347,7 @@ export default function DocDeskDashboard() {
       </div>
       <div className="clinic-select">
         <span className="clinic-avatar"><HeartPulse size={18} /></span>
-        <span><strong>Willow Health Clinic</strong><small>Hyderabad · Main clinic</small></span>
+        <span><strong>Practice Up</strong><small>Hyderabad · Main clinic</small></span>
         <ChevronDown size={15} />
       </div>
       <div className="nav-label">WORKSPACE</div>
@@ -374,7 +374,7 @@ export default function DocDeskDashboard() {
         <header className="topbar">
           <div className="topbar-left">
             <button className="mobile-menu icon-button" aria-label="Open navigation" onClick={() => setMobileMenu(true)}><Menu size={20} /></button>
-            <span className="breadcrumb">Willow Health Clinic <ChevronRight size={14} /> <strong>{navigation.find((item) => item.id === section)?.label}</strong></span>
+            <span className="breadcrumb">Practice Up <ChevronRight size={14} /> <strong>{navigation.find((item) => item.id === section)?.label}</strong></span>
           </div>
           <div className="topbar-right">
             <span className="demo-chip"><span /> Demo mode</span>

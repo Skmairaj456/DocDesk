@@ -13,13 +13,7 @@ export default function LoginPage() {
         <h1>Sign in to Practice Up</h1>
         <p>Sign in with your clinic account or request a one-time email link.</p>
         <Suspense fallback={<p>Loading sign-in…</p>}>
-          <SignInForm
-            demoCredentials={process.env.NODE_ENV === "production" ? null : {
-              doctor: "saheesta@docdesk.demo",
-              receptionist: "reception@docdesk.demo",
-              password: "DocDeskDemo!2026",
-            }}
-          />
+          <SignInForm />
         </Suspense>
       </section>
     </main>

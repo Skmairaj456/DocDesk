@@ -3,13 +3,7 @@
 import { createBrowserClient } from "@supabase/ssr";
 import { FormEvent, useState } from "react";
 
-type DemoCredentials = {
-  doctor: string;
-  receptionist: string;
-  password: string;
-};
-
-export default function SignInForm({ demoCredentials }: { demoCredentials: DemoCredentials | null }) {
+export default function SignInForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [passwordError, setPasswordError] = useState("");
@@ -83,17 +77,6 @@ export default function SignInForm({ demoCredentials }: { demoCredentials: DemoC
 
   return (
     <>
-      {demoCredentials && (
-        <aside className="dialog-note" aria-label="Development demo credentials">
-          <span>
-            Development demo accounts · Doctor: <strong>{demoCredentials.doctor}</strong> · Receptionist: <strong>{demoCredentials.receptionist}</strong> · Password: <strong>{demoCredentials.password}</strong>
-          </span>
-          <div className="demo-account-actions">
-            <button type="button" className="button button-quiet" onClick={() => { setEmail(demoCredentials.doctor); setPassword(demoCredentials.password); }}>Use doctor</button>
-            <button type="button" className="button button-quiet" onClick={() => { setEmail(demoCredentials.receptionist); setPassword(demoCredentials.password); }}>Use receptionist</button>
-          </div>
-        </aside>
-      )}
       <form className="dialog-form" onSubmit={submitPassword}>
         <label htmlFor="sign-in-email">Email address<input id="sign-in-email" autoComplete="username" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@clinic.com" /></label>
         <label htmlFor="sign-in-password">Password<input id="sign-in-password" autoComplete="current-password" type="password" required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
